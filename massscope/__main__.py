@@ -8,6 +8,7 @@ from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
+from .calibration import MassSummary, Observation, calibrate, particle_contrast
 from .camera import CameraFrame, VirtualCamera
 from .detection import count_matches, detect_particles
 from .simulator import Simulator
@@ -45,7 +46,10 @@ class Acquisition(QObject):
         self.camera = VirtualCamera()
         self.camera_images = CameraImages(self.camera.capture(()))
         self._markers = []
-        self._detected = 0
+        self.observations = []
+        self.calibration = None
+        self.mass_summary = MassSummary()
+        self._calibration_status = "Run reference calibration to estimate particle masses."
         self._matched = 0
 
     @Property(bool, notify=runningChanged)
@@ -62,7 +66,7 @@ class Acquisition(QObject):
 
     @Property(int, notify=changed)
     def detected(self):
-        return self._detected
+        return len(self.observations)
 
     @Property(int, notify=changed)
     def matched(self):
@@ -74,11 +78,57 @@ class Acquisition(QObject):
 
     @Property(float, notify=changed)
     def meanMass(self):
-        return self.simulator.total_mass / self.count if self.count else 0.0
+        return self.mass_summary.mean
 
     @Property("QVariantList", notify=changed)
     def histogram(self):
-        return self.simulator.histogram
+        return self.mass_summary.histogram
+
+    @Property(int, notify=changed)
+    def estimatedCount(self):
+        return self.mass_summary.count
+
+    @Property(float, notify=changed)
+    def massStddev(self):
+        return self.mass_summary.sample_stddev
+
+    @Property(str, notify=changed)
+    def calibrationStatus(self):
+        return self._calibration_status
+
+    @Property("QVariantList", notify=changed)
+    def references(self):
+        if self.calibration is None:
+            return []
+        return [
+            {"mass": mass, "contrast": contrast}
+            for mass, contrast in self.calibration.references
+        ]
+
+    @Slot()
+    def runCalibration(self):
+        if self.running:
+            return
+        try:
+            calibration = calibrate()
+        except ValueError as error:
+            self._calibration_status = str(error)
+        else:
+            self.calibration = calibration
+            self.mass_summary = MassSummary()
+            for observation in self.observations:
+                self._summarize(observation)
+            self._calibration_status = (
+                f"Contrast = {calibration.slope:.4f} × mass + {calibration.intercept:.2f}"
+                f"   ·   R² = {calibration.r_squared:.4f}"
+            )
+        self.changed.emit()
+
+    def _summarize(self, observation):
+        if self.calibration is not None:
+            mass = self.calibration.estimate(observation.contrast)
+            if mass is not None:
+                self.mass_summary.add(mass)
 
     @Slot()
     def start(self):
@@ -100,7 +150,12 @@ class Acquisition(QObject):
             {"x": (peak.x + 0.5) / frame.width, "y": (peak.y + 0.5) / frame.height}
             for peak in detections
         ]
-        self._detected += len(detections)
+        for peak, marker in zip(detections, self._markers):
+            observation = Observation(
+                self.frame, marker["x"], marker["y"], particle_contrast(frame, peak)
+            )
+            self.observations.append(observation)
+            self._summarize(observation)
         self._matched += count_matches(frame, detections, events)
         self.camera_images.frame = frame
         self.changed.emit()
@@ -110,13 +165,17 @@ class Acquisition(QObject):
         try:
             with Path(url.toLocalFile()).open("w", encoding="utf-8", newline="") as output:
                 writer = csv.writer(output)
-                writer.writerow(["frame", "x_normalized", "y_normalized", "synthetic_mass_kda"])
-                for event in self.simulator.landings:
-                    writer.writerow([event.frame, event.x, event.y, event.mass_kda])
+                writer.writerow(["frame", "x_normalized", "y_normalized", "contrast_adu", "estimated_mass_kda"])
+                for observation in self.observations:
+                    mass = self.calibration.estimate(observation.contrast) if self.calibration else None
+                    writer.writerow([
+                        observation.frame, observation.x, observation.y, round(observation.contrast, 3),
+                        round(mass, 3) if mass is not None else "",
+                    ])
         except (OSError, ValueError) as error:
             self.exportFinished.emit(f"Export failed. {error}")
         else:
-            self.exportFinished.emit(f"Exported {self.count:,} synthetic measurements.")
+            self.exportFinished.emit(f"Exported {self.detected:,} simulated camera detections.")
 
 
 def main():

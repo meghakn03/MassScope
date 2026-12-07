@@ -20,10 +20,11 @@ On Windows, activate the environment with `.venv\Scripts\Activate.ps1` in PowerS
 1. Open **Overview** and select **Start acquisition**. The microscope panel plots generated landing positions, and teal rings mark detections from the image pixels. The feed footer compares those detections with known simulated landings using a three-pixel tolerance.
 2. Select **Stop** to pause the simulation. Starting again continues the same session.
 3. Open **Acquisition** for the feed or **Analysis** for a larger histogram.
-4. Select **Export CSV** to save the session's simulated reference landings. Each row contains a simulated frame number, normalized landing coordinates, and a synthetic particle mass in kDa.
+4. While acquisition is paused, select **Calibration → Run reference calibration**. Six known reference masses are imaged and fitted to a linear contrast response. Calibration also applies to detections already in the session.
+5. Select **Export CSV** to save frame numbers, normalized detection coordinates, measured contrast in grayscale levels (ADU), and estimated mass in kDa. The mass field is blank before calibration and for estimates outside the 40–310 kDa reference range.
 
 ## Architecture and scope
 
-The pure Python simulator generates landing events and aggregates the mass distribution. A Qt controller advances it with a timer, exposes the application state to QML, and writes CSV exports. QML renders the feed, histogram, and workspace controls. The virtual camera renders each frame from the simulator's landing events. The detector finds bright local maxima and suppresses nearby duplicate peaks. The histogram, mean mass, and CSV export use simulated reference masses. Estimating mass from image contrast requires the calibration milestone.
+The pure Python simulator generates landing events and aggregates the mass distribution. A Qt controller advances it with a timer, exposes the application state to QML, and writes CSV exports. QML renders the feed, histogram, and workspace controls. The virtual camera renders each frame from the simulator's landing events. The detector finds bright local maxima and suppresses nearby duplicate peaks. The calibration converts image contrast to mass within the calibrated range. Analysis displays a histogram, mean, and sample standard deviation for those estimates.
 
-The Calibration and Diagnostics pages are placeholders. Reference fitting, fault simulation and recovery, automated sequences, persistent experiment storage, and scientific reports are future milestones. Reports currently provides access to the CSV export workflow.
+Diagnostics is a placeholder. Mass-population fitting, fault simulation and recovery, automated sequences, persistent experiment storage, and scientific reports are future milestones. Reports currently provides access to the CSV export workflow.

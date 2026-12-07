@@ -167,8 +167,8 @@ ApplicationWindow {
                     value: Number(studio.acquisition.detected).toLocaleString(Qt.locale(), "f", 0)
                 }
                 Metric {
-                    name: "Mean synthetic mass"
-                    value: studio.acquisition.count ? studio.acquisition.meanMass.toFixed(1) + " kDa" : "—"
+                    name: "Mean estimated mass"
+                    value: studio.acquisition.estimatedCount ? studio.acquisition.meanMass.toFixed(1) + " kDa" : "—"
                 }
                 Metric { name: "Frame"; value: String(studio.acquisition.frame) }
             }
@@ -260,8 +260,16 @@ ApplicationWindow {
                         anchors.margins: 14
                         spacing: 10
 
-                        Heading { text: "Synthetic mass distribution"; font.pixelSize: 16 }
-                        Caption { text: "Particle count per 10 kDa bin" }
+                        Heading { text: "Estimated mass distribution"; font.pixelSize: 16 }
+                        Caption {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: studio.acquisition.estimatedCount + " estimates · "
+                                  + (studio.acquisition.detected - studio.acquisition.estimatedCount)
+                                  + " without a mass estimate"
+                                  + (studio.acquisition.estimatedCount > 1
+                                     ? " · SD " + studio.acquisition.massStddev.toFixed(1) + " kDa" : "")
+                        }
                         Canvas {
                             id: histogramCanvas
                             Layout.fillWidth: true
@@ -328,9 +336,26 @@ ApplicationWindow {
                     Caption {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: studio.section === 2 ? "Calibration is planned. The simulator currently generates mass values directly."
+                        text: studio.section === 2 ? studio.acquisition.calibrationStatus
                               : studio.section === 4 ? "Fault injection and automated recovery are planned for the diagnostics module."
-                              : "Export the simulated reference landings collected since launch as a CSV file."
+                              : "Export camera detections, measured contrast, and available calibrated mass estimates."
+                    }
+                    Action {
+                        visible: studio.section === 2
+                        text: "Run reference calibration"
+                        enabled: !studio.acquisition.running
+                        onClicked: studio.acquisition.runCalibration()
+                    }
+                    Caption {
+                        visible: studio.section === 2
+                        text: "Reference mass (kDa)   /   Mean contrast (ADU)"
+                    }
+                    Repeater {
+                        model: studio.section === 2 ? studio.acquisition.references : []
+                        delegate: Caption {
+                            required property var modelData
+                            text: modelData.mass + " kDa   /   " + modelData.contrast.toFixed(2) + " ADU"
+                        }
                     }
                     Item { Layout.fillHeight: true }
                 }
@@ -354,7 +379,7 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
                 Action {
                     text: "Export CSV"
-                    enabled: studio.acquisition.count > 0
+                    enabled: studio.acquisition.detected > 0
                     onClicked: exportDialog.open()
                 }
             }
