@@ -1,9 +1,10 @@
-import csv
+from datetime import datetime, timezone
 import os
 from pathlib import Path
+import sqlite3
 import sys
 
-from PySide6.QtCore import QObject, Property, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, Property, QStandardPaths, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
@@ -12,6 +13,7 @@ from .calibration import MassSummary, Observation, calibrate, particle_contrast
 from .camera import CameraFrame, VirtualCamera
 from .detection import count_matches, detect_particles
 from .diagnostics import Fault, Recovery, inspect_frame
+from .experiments import Experiment, ExperimentStore, Measurement, display_date, write_csv, write_report
 from .simulator import Simulator
 
 
@@ -38,9 +40,12 @@ class Acquisition(QObject):
     runningChanged = Signal()
     exportFinished = Signal(str)
     diagnosticsChanged = Signal()
+    experimentsChanged = Signal()
+    selectionChanged = Signal()
 
-    def __init__(self):
+    def __init__(self, store: ExperimentStore):
         super().__init__()
+        self.store = store
         self.simulator = Simulator()
         self.timer = QTimer(self)
         self.timer.setInterval(125)
@@ -60,6 +65,15 @@ class Acquisition(QObject):
         self._diagnostics_status = "Ready"
         self._events = []
         self._sequence_remaining = 0
+        self._accepted_frames = 0
+        self._experiments = []
+        self._selected_experiment = None
+        self._storage_status = ""
+        try:
+            self.store.initialize()
+            self._refresh_experiments()
+        except (OSError, sqlite3.Error) as error:
+            self._storage_status = f"Experiment storage unavailable. {error}"
 
     @Property(bool, notify=runningChanged)
     def running(self):
@@ -217,6 +231,7 @@ class Acquisition(QObject):
         recovered = self.recovery.confirm()
         self._frame = self.simulator.frame
         self._accepted_landings += len(events)
+        self._accepted_frames += 1
         detections = detect_particles(frame)
         self._markers = [
             {"x": (peak.x + 0.5) / frame.width, "y": (peak.y + 0.5) / frame.height}
@@ -239,29 +254,109 @@ class Acquisition(QObject):
                 self._log("Automated acquisition complete. 80 frames accepted.")
                 self.stop()
 
-    @Slot(QUrl)
-    def exportCsv(self, url):
+    @Property(int, notify=changed)
+    def acceptedFrames(self):
+        return self._accepted_frames
+
+    @Property("QVariantList", notify=experimentsChanged)
+    def experiments(self):
+        return self._experiments
+
+    @Property(str, notify=experimentsChanged)
+    def storageStatus(self):
+        return self._storage_status
+
+    @Property(bool, notify=selectionChanged)
+    def hasSelectedExperiment(self):
+        return self._selected_experiment is not None
+
+    @Property(str, notify=selectionChanged)
+    def selectedSummary(self):
+        experiment = self._selected_experiment
+        if experiment is None:
+            return ""
+        summary = experiment.summarize()
+        mean = f" · Mean {summary.mean:.1f} kDa" if summary.count else ""
+        return (
+            f"{experiment.accepted_frames} accepted frames · {len(experiment.measurements)} detections"
+            f" · {summary.count} calibrated estimates{mean}"
+        )
+
+    def _refresh_experiments(self):
+        self._experiments = [
+            {"experimentId": experiment_id, "label": f"{name} · {display_date(saved_at)}"}
+            for experiment_id, name, saved_at in self.store.list()
+        ]
+        self.experimentsChanged.emit()
+
+    def _measurements(self):
+        for observation in self.observations:
+            mass = self.calibration.estimate(observation.contrast) if self.calibration else None
+            yield Measurement(observation, mass)
+
+    @Slot(str)
+    def saveExperiment(self, name):
+        name = name.strip()
+        if self.running or not self._accepted_frames or not name:
+            return
+        experiment = Experiment(
+            name, datetime.now(timezone.utc).isoformat(), self._accepted_frames,
+            self._accepted_landings, self._matched,
+            self._calibration_status if self.calibration else "Unavailable",
+            tuple(self._events), tuple(self._measurements()),
+        )
         try:
-            with Path(url.toLocalFile()).open("w", encoding="utf-8", newline="") as output:
-                writer = csv.writer(output)
-                writer.writerow(["frame", "x_normalized", "y_normalized", "contrast_adu", "estimated_mass_kda"])
-                for observation in self.observations:
-                    mass = self.calibration.estimate(observation.contrast) if self.calibration else None
-                    writer.writerow([
-                        observation.frame, observation.x, observation.y, round(observation.contrast, 3),
-                        round(mass, 3) if mass is not None else "",
-                    ])
+            self.store.initialize()
+            self.store.save(experiment)
+            self._storage_status = ""
+            self._refresh_experiments()
+        except (OSError, sqlite3.Error) as error:
+            self.exportFinished.emit(f"Could not save or refresh experiments. {error}")
+        else:
+            self.exportFinished.emit(f"Saved experiment “{name}”.")
+
+    @Slot(int)
+    def selectExperiment(self, experiment_id):
+        self._selected_experiment = None
+        if experiment_id > 0:
+            try:
+                self._selected_experiment = self.store.load(experiment_id)
+            except (OSError, ValueError, sqlite3.Error) as error:
+                self.exportFinished.emit(f"Could not open experiment. {error}")
+        self.selectionChanged.emit()
+
+    def _export(self, url, writer, data):
+        try:
+            path = Path(url.toLocalFile())
+            if path.resolve() == self.store.path.resolve():
+                raise ValueError("Choose a location outside the experiment database.")
+            writer(path, data)
         except (OSError, ValueError) as error:
             self.exportFinished.emit(f"Export failed. {error}")
         else:
-            self.exportFinished.emit(f"Exported {self.detected:,} simulated camera detections.")
+            self.exportFinished.emit(f"Exported {path.name}.")
+
+    @Slot(QUrl)
+    def exportCsv(self, url):
+        self._export(url, write_csv, self._measurements())
+
+    @Slot(QUrl)
+    def exportSavedCsv(self, url):
+        if self._selected_experiment is not None:
+            self._export(url, write_csv, self._selected_experiment.measurements)
+
+    @Slot(QUrl)
+    def exportReport(self, url):
+        if self._selected_experiment is not None:
+            self._export(url, write_report, self._selected_experiment)
 
 
 def main():
     os.environ["QT_QUICK_CONTROLS_STYLE"] = "Basic"
     app = QGuiApplication(sys.argv)
     app.setApplicationName("MassScope Studio")
-    acquisition = Acquisition()
+    data_dir = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
+    acquisition = Acquisition(ExperimentStore(data_dir / "experiments.sqlite3"))
     engine = QQmlApplicationEngine()
     engine.addImageProvider("camera", acquisition.camera_images)
     engine.setInitialProperties({"acquisition": acquisition})

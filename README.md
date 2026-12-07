@@ -21,7 +21,7 @@ On Windows, activate the environment with `.venv\Scripts\Activate.ps1` in PowerS
 2. Select **Stop** to pause the simulation. Starting again continues the same session.
 3. Open **Acquisition** for the feed or **Analysis** for a larger histogram.
 4. While acquisition is paused, select **Calibration → Run reference calibration**. Six known reference masses are imaged and fitted to a linear contrast response. Calibration also applies to detections already in the session.
-5. Select **Export CSV** to save frame numbers, normalized detection coordinates, measured contrast in grayscale levels (ADU), and estimated mass in kDa. The mass field is blank before calibration and for estimates outside the 40–310 kDa reference range.
+5. Select **Export live CSV** to save frame numbers, normalized detection coordinates, measured contrast in grayscale levels (ADU), and estimated mass in kDa. The mass field is blank before calibration and for estimates outside the 40–310 kDa reference range.
 
 ## Architecture and scope
 
@@ -29,4 +29,6 @@ The pure Python simulator generates landing events and aggregates the mass distr
 
 On **Diagnostics**, run an 80-frame automated acquisition or inject a camera timeout, focus drift, or excessive noise during a run. The application checks for missing frames, measures background noise, and reads a reserved synthetic focus patch. Rejected frames do not contribute to detections, mass statistics, or the automated target. The application resets the simulated fault, waits two timer ticks, and checks the next frame before resuming. Three failed recovery attempts trigger a stop.
 
-Mass-population fitting, persistent experiment storage, and scientific reports are future milestones. Reports currently provides access to the CSV export workflow.
+Open **Reports** while paused to save a named snapshot of the current experiment. Snapshots store measurements, accepted frame and matching counts, calibration details, and the recent diagnostic log in `experiments.sqlite3` under the user's Qt application data directory. Select a saved experiment to review its summary or export its CSV and a standalone HTML report with an embedded mass histogram. Saving a snapshot leaves the current session available for further acquisition.
+
+Mass-population fitting remains a future milestone.

@@ -89,6 +89,24 @@ ApplicationWindow {
         onAccepted: studio.acquisition.exportCsv(selectedFile)
     }
 
+    FileDialog {
+        id: savedCsvDialog
+        title: "Export saved experiment measurements"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["CSV files (*.csv)"]
+        defaultSuffix: "csv"
+        onAccepted: studio.acquisition.exportSavedCsv(selectedFile)
+    }
+
+    FileDialog {
+        id: reportDialog
+        title: "Export experiment report"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["HTML files (*.html)"]
+        defaultSuffix: "html"
+        onAccepted: studio.acquisition.exportReport(selectedFile)
+    }
+
     Connections {
         target: studio.acquisition
         function onExportFinished(message) { studio.exportStatus = message }
@@ -331,14 +349,14 @@ ApplicationWindow {
 
                     Heading {
                         text: studio.section === 2 ? "Reference calibration"
-                              : studio.section === 4 ? "Instrument diagnostics" : "Measurement export"
+                              : studio.section === 4 ? "Instrument diagnostics" : "Experiment archive"
                     }
                     Caption {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         text: studio.section === 2 ? studio.acquisition.calibrationStatus
                               : studio.section === 4 ? studio.acquisition.diagnosticsStatus
-                              : "Export camera detections, measured contrast, and available calibrated mass estimates."
+                              : studio.acquisition.storageStatus || "Save the paused session or open a saved experiment."
                     }
                     Action {
                         visible: studio.section === 2
@@ -395,6 +413,54 @@ ApplicationWindow {
                         }
                         ScrollBar.vertical: ScrollBar {}
                     }
+                    RowLayout {
+                        visible: studio.section === 5
+                        Layout.fillWidth: true
+
+                        TextField {
+                            id: experimentName
+                            Layout.fillWidth: true
+                            placeholderText: "Experiment name"
+                            maximumLength: 120
+                            Accessible.name: "Experiment name"
+                        }
+                        Action {
+                            text: "Save experiment"
+                            enabled: !studio.acquisition.running && studio.acquisition.acceptedFrames > 0
+                                     && experimentName.text.trim().length > 0
+                            onClicked: studio.acquisition.saveExperiment(experimentName.text)
+                        }
+                    }
+                    ComboBox {
+                        id: experimentPicker
+                        visible: studio.section === 5
+                        Layout.fillWidth: true
+                        model: studio.acquisition.experiments
+                        textRole: "label"
+                        valueRole: "experimentId"
+                        displayText: count ? currentText : "No saved experiments"
+                        Accessible.name: "Saved experiments"
+                        onCurrentValueChanged: studio.acquisition.selectExperiment(currentValue || 0)
+                    }
+                    Caption {
+                        visible: studio.section === 5 && studio.acquisition.hasSelectedExperiment
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: studio.acquisition.selectedSummary
+                    }
+                    RowLayout {
+                        visible: studio.section === 5
+                        Action {
+                            text: "Export saved CSV"
+                            enabled: studio.acquisition.hasSelectedExperiment
+                            onClicked: savedCsvDialog.open()
+                        }
+                        Action {
+                            text: "Export HTML report"
+                            enabled: studio.acquisition.hasSelectedExperiment
+                            onClicked: reportDialog.open()
+                        }
+                    }
                     Item { Layout.fillHeight: true; visible: studio.section !== 4 }
                 }
             }
@@ -416,7 +482,7 @@ ApplicationWindow {
                 }
                 Item { Layout.fillWidth: true }
                 Action {
-                    text: "Export CSV"
+                    text: "Export live CSV"
                     enabled: studio.acquisition.detected > 0
                     onClicked: exportDialog.open()
                 }
