@@ -27,4 +27,6 @@ On Windows, activate the environment with `.venv\Scripts\Activate.ps1` in PowerS
 
 The pure Python simulator generates landing events and aggregates the mass distribution. A Qt controller advances it with a timer, exposes the application state to QML, and writes CSV exports. QML renders the feed, histogram, and workspace controls. The virtual camera renders each frame from the simulator's landing events. The detector finds bright local maxima and suppresses nearby duplicate peaks. The calibration converts image contrast to mass within the calibrated range. Analysis displays a histogram, mean, and sample standard deviation for those estimates.
 
-Diagnostics is a placeholder. Mass-population fitting, fault simulation and recovery, automated sequences, persistent experiment storage, and scientific reports are future milestones. Reports currently provides access to the CSV export workflow.
+On **Diagnostics**, run an 80-frame automated acquisition or inject a camera timeout, focus drift, or excessive noise during a run. The application checks for missing frames, measures background noise, and reads a reserved synthetic focus patch. Rejected frames do not contribute to detections, mass statistics, or the automated target. The application resets the simulated fault, waits two timer ticks, and checks the next frame before resuming. Three failed recovery attempts trigger a stop.
+
+Mass-population fitting, persistent experiment storage, and scientific reports are future milestones. Reports currently provides access to the CSV export workflow.

@@ -337,7 +337,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         text: studio.section === 2 ? studio.acquisition.calibrationStatus
-                              : studio.section === 4 ? "Fault injection and automated recovery are planned for the diagnostics module."
+                              : studio.section === 4 ? studio.acquisition.diagnosticsStatus
                               : "Export camera detections, measured contrast, and available calibrated mass estimates."
                     }
                     Action {
@@ -357,7 +357,45 @@ ApplicationWindow {
                             text: modelData.mass + " kDa   /   " + modelData.contrast.toFixed(2) + " ADU"
                         }
                     }
-                    Item { Layout.fillHeight: true }
+                    Action {
+                        visible: studio.section === 4
+                        enabled: !studio.acquisition.running
+                        text: "Run 80-frame sequence"
+                        onClicked: studio.acquisition.runSequence()
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        implicitHeight: childrenRect.height
+                        spacing: 8
+                        visible: studio.section === 4
+
+                        Repeater {
+                            model: ["Camera timeout", "Focus drift", "Excessive signal noise"]
+                            delegate: Action {
+                                required property string modelData
+                                text: modelData
+                                enabled: studio.acquisition.running && studio.acquisition.canInjectFault
+                                onClicked: studio.acquisition.injectFault(modelData)
+                            }
+                        }
+                    }
+                    ListView {
+                        id: eventLog
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: studio.section === 4
+                        clip: true
+                        spacing: 8
+                        model: studio.acquisition.diagnosticEvents
+                        delegate: Caption {
+                            required property string modelData
+                            width: eventLog.width
+                            text: modelData
+                            wrapMode: Text.WordWrap
+                        }
+                        ScrollBar.vertical: ScrollBar {}
+                    }
+                    Item { Layout.fillHeight: true; visible: studio.section !== 4 }
                 }
             }
 
