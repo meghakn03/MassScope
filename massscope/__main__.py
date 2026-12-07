@@ -9,6 +9,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
 from .camera import CameraFrame, VirtualCamera
+from .detection import count_matches, detect_particles
 from .simulator import Simulator
 
 
@@ -43,6 +44,9 @@ class Acquisition(QObject):
         self.timer.timeout.connect(self._advance)
         self.camera = VirtualCamera()
         self.camera_images = CameraImages(self.camera.capture(()))
+        self._markers = []
+        self._detected = 0
+        self._matched = 0
 
     @Property(bool, notify=runningChanged)
     def running(self):
@@ -51,6 +55,18 @@ class Acquisition(QObject):
     @Property(int, notify=changed)
     def count(self):
         return len(self.simulator.landings)
+
+    @Property("QVariantList", notify=changed)
+    def markers(self):
+        return self._markers
+
+    @Property(int, notify=changed)
+    def detected(self):
+        return self._detected
+
+    @Property(int, notify=changed)
+    def matched(self):
+        return self._matched
 
     @Property(int, notify=changed)
     def frame(self):
@@ -78,7 +94,15 @@ class Acquisition(QObject):
 
     def _advance(self):
         events = self.simulator.advance()
-        self.camera_images.frame = self.camera.capture(events)
+        frame = self.camera.capture(events)
+        detections = detect_particles(frame)
+        self._markers = [
+            {"x": (peak.x + 0.5) / frame.width, "y": (peak.y + 0.5) / frame.height}
+            for peak in detections
+        ]
+        self._detected += len(detections)
+        self._matched += count_matches(frame, detections, events)
+        self.camera_images.frame = frame
         self.changed.emit()
 
     @Slot(QUrl)

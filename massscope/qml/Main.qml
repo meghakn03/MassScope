@@ -163,11 +163,11 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 12
                 Metric {
-                    name: "Simulated particles"
-                    value: Number(studio.acquisition.count).toLocaleString(Qt.locale(), "f", 0)
+                    name: "Detected particles"
+                    value: Number(studio.acquisition.detected).toLocaleString(Qt.locale(), "f", 0)
                 }
                 Metric {
-                    name: "Mean particle mass"
+                    name: "Mean synthetic mass"
                     value: studio.acquisition.count ? studio.acquisition.meanMass.toFixed(1) + " kDa" : "—"
                 }
                 Metric { name: "Frame"; value: String(studio.acquisition.frame) }
@@ -199,10 +199,28 @@ ApplicationWindow {
                             clip: true
 
                             Image {
+                                id: cameraView
                                 anchors.fill: parent
                                 source: "image://camera/frame/" + studio.acquisition.frame
                                 fillMode: Image.PreserveAspectFit
                                 cache: false
+
+                                Repeater {
+                                    model: studio.acquisition.markers
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        width: 13
+                                        height: 13
+                                        radius: width / 2
+                                        color: "transparent"
+                                        border.color: studio.accent
+                                        border.width: 2
+                                        x: (cameraView.width - cameraView.paintedWidth) / 2
+                                           + modelData.x * cameraView.paintedWidth - width / 2
+                                        y: (cameraView.height - cameraView.paintedHeight) / 2
+                                           + modelData.y * cameraView.paintedHeight - height / 2
+                                    }
+                                }
                             }
                             Caption {
                                 anchors.centerIn: parent
@@ -220,6 +238,14 @@ ApplicationWindow {
                                   : studio.acquisition.frame > 0 ? "Paused · Last captured frame"
                                   : "Idle · Simulated grayscale camera"
                         }
+                        Caption {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: studio.acquisition.matched + " / " + studio.acquisition.count
+                                  + " simulated landings matched · "
+                                  + (studio.acquisition.detected - studio.acquisition.matched)
+                                  + " unmatched detections"
+                        }
                     }
                 }
 
@@ -234,7 +260,7 @@ ApplicationWindow {
                         anchors.margins: 14
                         spacing: 10
 
-                        Heading { text: "Molecular mass distribution"; font.pixelSize: 16 }
+                        Heading { text: "Synthetic mass distribution"; font.pixelSize: 16 }
                         Caption { text: "Particle count per 10 kDa bin" }
                         Canvas {
                             id: histogramCanvas
@@ -304,7 +330,7 @@ ApplicationWindow {
                         wrapMode: Text.WordWrap
                         text: studio.section === 2 ? "Calibration is planned. The simulator currently generates mass values directly."
                               : studio.section === 4 ? "Fault injection and automated recovery are planned for the diagnostics module."
-                              : "Export the measurements collected since launch as a CSV file."
+                              : "Export the simulated reference landings collected since launch as a CSV file."
                     }
                     Item { Layout.fillHeight: true }
                 }
