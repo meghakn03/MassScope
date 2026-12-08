@@ -218,6 +218,7 @@ ApplicationWindow {
 
                             Image {
                                 id: cameraView
+                                objectName: "cameraFeed"
                                 anchors.fill: parent
                                 source: "image://camera/frame/" + studio.acquisition.frame
                                 fillMode: Image.PreserveAspectFit
@@ -383,7 +384,6 @@ ApplicationWindow {
                     }
                     Flow {
                         Layout.fillWidth: true
-                        implicitHeight: childrenRect.height
                         spacing: 8
                         visible: studio.section === 4
 

@@ -351,16 +351,21 @@ class Acquisition(QObject):
             self._export(url, write_report, self._selected_experiment)
 
 
+def create_engine(acquisition):
+    engine = QQmlApplicationEngine()
+    engine.addImageProvider("camera", acquisition.camera_images)
+    engine.setInitialProperties({"acquisition": acquisition})
+    engine.load(QUrl.fromLocalFile(str(Path(__file__).parent / "qml" / "Main.qml")))
+    return engine
+
+
 def main():
     os.environ["QT_QUICK_CONTROLS_STYLE"] = "Basic"
     app = QGuiApplication(sys.argv)
     app.setApplicationName("MassScope Studio")
     data_dir = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
     acquisition = Acquisition(ExperimentStore(data_dir / "experiments.sqlite3"))
-    engine = QQmlApplicationEngine()
-    engine.addImageProvider("camera", acquisition.camera_images)
-    engine.setInitialProperties({"acquisition": acquisition})
-    engine.load(QUrl.fromLocalFile(str(Path(__file__).parent / "qml" / "Main.qml")))
+    engine = create_engine(acquisition)
     if not engine.rootObjects():
         return 1
     return app.exec()
